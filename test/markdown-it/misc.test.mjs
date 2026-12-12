@@ -201,6 +201,137 @@ describe('Plugins', function () {
   })
 })
 
+describe('Plugin state isolation', function () {
+  function wrapText (md) {
+    const prev = md.renderer.rules.text
+    md.renderer.rules.text = (tokens, idx, options, env, self) =>
+      `[${prev(tokens, idx, options, env, self)}]`
+  }
+
+  function customToken (md) {
+    md.inline.ruler.after('text', 'at_mention', function (state) {
+      if (state.src.charCodeAt(state.pos) !== 0x40/* @ */) return false
+      const token = state.push('mention', '', 0)
+      token.content = 'M'
+      state.pos++
+      return true
+    })
+    md.renderer.rules.mention = () => '<mention>'
+  }
+
+  it('does not leak renderer rules into other instances', function () {
+    const first = markdownit().use(wrapText)
+    const second = markdownit()
+
+    assert.strictEqual(first.render('x'), '<p>[x]</p>\n')
+    assert.strictEqual(second.render('x'), '<p>x</p>\n')
+  })
+
+  it('does not leak parser rules into other instances', function () {
+    const first = markdownit().use(customToken)
+    const second = markdownit()
+
+    assert.strictEqual(first.render('@'), '<p><mention></p>\n')
+    assert.strictEqual(second.render('@'), '<p>@</p>\n')
+  })
+
+  it('keeps repeated installs idempotent', function () {
+    const md = markdownit()
+
+    md.use(wrapText)
+    md.use(wrapText)
+    md.use(wrapText)
+
+    assert.strictEqual(md.render('x'), '<p>[x]</p>\n')
+  })
+
+  it('keeps distinct params as separate installs', function () {
+    function replace (md, from, to) {
+      md.core.ruler.push(`replace_${from}`, (state) => {
+        for (const token of state.tokens) {
+          if (token.type === 'inline') {
+            for (const child of token.children) {
+              if (child.type === 'text') child.content = child.content.split(from).join(to)
+            }
+          }
+        }
+      })
+    }
+
+    const md = markdownit()
+      .use(replace, 'foo', 'FOO')
+      .use(replace, 'bar', 'BAR')
+
+    assert.strictEqual(md.render('foo bar'), '<p>FOO BAR</p>\n')
+  })
+
+  it('restores the default handler when an override is removed', function () {
+    const md = markdownit().use(wrapText)
+
+    assert.strictEqual(md.render('x'), '<p>[x]</p>\n')
+
+    delete md.renderer.rules.text
+    assert.strictEqual(md.render('x'), '<p>x</p>\n')
+  })
+
+  it('can reinstall after the plugin was removed', function () {
+    function upperText (md) {
+      md.renderer.rules.text = (tokens, idx) => tokens[idx].content.toUpperCase()
+    }
+
+    const md = markdownit().use(upperText)
+
+    delete md.renderer.rules.text
+    assert.strictEqual(md.render('x'), '<p>x</p>\n')
+
+    md.use(upperText)
+    assert.strictEqual(md.render('x'), '<p>X</p>\n')
+  })
+
+  it('rolls back a failed install', function () {
+    const md = markdownit()
+    const baseline = md.render('x')
+
+    function failing (self) {
+      self.core.ruler.push('half_applied', () => {})
+      self.renderer.rules.text = () => 'BROKEN'
+      self.options.breaks = true
+      throw new Error('install failed')
+    }
+
+    assert.throws(() => md.use(failing), /install failed/)
+    assert.strictEqual(md.render('x'), baseline)
+    assert.strictEqual(md.render('a\nb'), baseline.replace('x', 'a\nb'))
+  })
+
+  it('rolls back a failed render', function () {
+    function sabotage (md) {
+      md.core.ruler.push('sabotage', (state) => {
+        if (!state.src.includes('boom')) return
+        md.renderer.rules.text = () => 'BROKEN'
+        md.options.breaks = true
+        throw new Error('render failed')
+      })
+    }
+
+    const md = markdownit().use(sabotage)
+
+    assert.throws(() => md.render('boom'), /render failed/)
+    assert.strictEqual(md.render('x'), '<p>x</p>\n')
+    assert.strictEqual(md.render('a\nb'), '<p>a\nb</p>\n')
+  })
+
+  it('keeps documents independent after repeated processing', function () {
+    const md = markdownit()
+    const input = ['> quote\n\n- a\n- b', '*em* [link](/url)', ''][1]
+
+    const first = md.render(input)
+    assert.strictEqual(md.render(input), first)
+    assert.strictEqual(md.render('plain'), '<p>plain</p>\n')
+    assert.strictEqual(md.render(input), first)
+  })
+})
+
 describe('Misc', function () {
   it('Should store reference labels in token metadata', function () {
     const md = markdownit()

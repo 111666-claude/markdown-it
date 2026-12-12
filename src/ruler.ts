@@ -255,6 +255,37 @@ class Ruler<Args extends unknown[], Result> {
   }
 
   /**
+   * Export the current configuration in a form that can be restored later
+   * with {@link Ruler.restore}. Used to roll back a failed plugin
+   * installation without rebuilding the whole rule chain.
+   *
+   * @internal
+   */
+  save (): Array<{
+    name: string
+    enabled: boolean
+    fn: (...args: Args) => Result
+    alt: string[]
+  }> {
+    return this.__rules__.map(rule => ({
+      name: rule.name,
+      enabled: rule.enabled,
+      fn: rule.fn,
+      alt: rule.alt.slice()
+    }))
+  }
+
+  /**
+   * Restore configuration previously produced by {@link Ruler.save}.
+   *
+   * @internal
+   */
+  restore (state: ReturnType<Ruler<Args, Result>['save']>): void {
+    this.__rules__ = state
+    this.__cache__ = null
+  }
+
+  /**
    * Return array of active functions (rules) for given chain name. It analyzes
    * rules configuration, compiles caches if not exists and returns result.
    *

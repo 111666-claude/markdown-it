@@ -137,6 +137,23 @@ default_rules.html_inline = function (tokens: Token[], idx: number): string {
   return tokens[idx].content
 }
 
+// Default handlers are shared by every renderer and must never be changed by a
+// plugin. Freezing keeps a plugin that reaches for the defaults from leaking
+// its rules into other instances.
+Object.freeze(default_rules)
+
+// Look a rule up on the instance first, falling back to the immutable default
+// handlers. A removed override therefore restores the default handler instead
+// of breaking rendering for that token type.
+function findRule (
+  rules: Record<string, RendererRule>,
+  type: string
+): RendererRule | undefined {
+  const rule = rules[type]
+  if (typeof rule === 'function') { return rule }
+  return default_rules[type]
+}
+
 /**
  * Generates HTML from parsed token stream. Each instance has independent
  * copy of rules. Those can be rewritten with ease. Also, you can add new
@@ -272,9 +289,10 @@ class Renderer {
 
     for (let i = 0, len = tokens.length; i < len; i++) {
       const type = tokens[i].type
+      const rule = findRule(rules, type)
 
-      if (typeof rules[type] !== 'undefined') {
-        result += rules[type](tokens, i, options, env, this)
+      if (rule) {
+        result += rule(tokens, i, options, env, this)
       } else {
         result += this.renderToken(tokens, i, options)
       }
@@ -330,10 +348,13 @@ class Renderer {
 
       if (type === 'inline') {
         result += this.renderInline(tokens[i].children!, options, env)
-      } else if (typeof rules[type] !== 'undefined') {
-        result += rules[type](tokens, i, options, env, this)
       } else {
-        result += this.renderToken(tokens, i, options)
+        const rule = findRule(rules, type)
+        if (rule) {
+          result += rule(tokens, i, options, env, this)
+        } else {
+          result += this.renderToken(tokens, i, options)
+        }
       }
     }
 
