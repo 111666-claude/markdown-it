@@ -14,8 +14,12 @@ export default function fragments_join (state: StateInline): void {
   let level = 0
   const tokens = state.tokens
   const max = state.tokens.length
+  const start = state._outStart
 
-  for (curr = last = 0; curr < max; curr++) {
+  // Tokens before `start` were in the array before this parse. They keep
+  // their content and levels: this parse only owns tokens from `start` on,
+  // and the join must not fold its first text node into an older one.
+  for (curr = last = start; curr < max; curr++) {
     // re-calculate levels after emphasis/strikethrough turns some text nodes
     // into opening/closing tags
     if (tokens[curr].nesting < 0) level-- // closing tag

@@ -120,13 +120,20 @@ class ParserBlock {
 
   /**
    * Process input string and push block tokens into `outTokens`
+   *
+   * A parse builds its result from a complete new state. Tokens are collected
+   * privately and published at the end, so a failed rule cannot leave a partial
+   * document in the caller's array and the next parse starts clean.
    */
   parse (src: string, md: MarkdownIt, env: Env, outTokens: Token[]): void {
     if (!src) { return }
 
-    const state = new this.State(src, md, env, outTokens)
+    const tokens: Token[] = []
+    const state = new this.State(src, md, env, tokens)
 
     this.tokenize(state, state.line, state.lineMax)
+
+    for (let i = 0; i < tokens.length; i++) { outTokens.push(tokens[i]) }
   }
 }
 

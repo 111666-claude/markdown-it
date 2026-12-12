@@ -178,9 +178,22 @@ class ParserInline {
 
   /**
    * Process input string and push inline tokens into `outTokens`
+   *
+   * `outTokens` normally belongs to this parse alone. When a caller runs
+   * another parse into it, `outStart` marks the first token this parse owns
+   * (default: everything in the array). Post-processing then leaves the
+   * earlier tokens alone and neither joins across the boundary nor re-processes
+   * their delimiter lists.
    */
-  parse (str: string, md: MarkdownIt, env: Env, outTokens: Token[]): void {
-    const state = new this.State(str, md, env, outTokens)
+  parse (str: string, md: MarkdownIt, env: Env, outTokens: Token[], outStart = 0): void {
+    // Work on a private stream. A failed attempt must not publish a partial
+    // result, and the caller's array must stay untouched until this parse has
+    // completed.
+    const tokens = outTokens.slice(0, outStart)
+
+    const state = new this.State(str, md, env, tokens)
+
+    state._outStart = outStart
 
     this.tokenize(state)
 
@@ -190,6 +203,11 @@ class ParserInline {
     for (let i = 0; i < len; i++) {
       rules[i](state)
     }
+
+    // Publish the complete result. Nodes pushed by this parse are the only
+    // ones at or after `outStart`, so the caller's earlier tokens are kept.
+    outTokens.length = 0
+    for (let i = 0; i < tokens.length; i++) { outTokens.push(tokens[i]) }
   }
 }
 

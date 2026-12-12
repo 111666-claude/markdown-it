@@ -119,7 +119,10 @@ export default function link_pairs (state: StateInline): void {
 
   processDelimiters(state.delimiters)
 
-  for (let curr = 0; curr < max; curr++) {
+  // Delimiter lists live on the opening tokens. Only tokens of the current
+  // parse exist after `_outStart`; earlier entries belong to a caller that
+  // reused the output array and must not be re-processed.
+  for (let curr = state._outStart; curr < max; curr++) {
     const delimiters = tokens_meta[curr]?.delimiters
     if (delimiters) {
       processDelimiters(delimiters)

@@ -45,6 +45,11 @@ class StateInline {
   // inside <a> and markdown links
   linkLevel = 0
 
+  // Filter out tokens the source had before this parse. A caller may pass the
+  // same `outTokens` array to several parses; only tokens pushed by this one
+  // are part of the result, and they must own their boundaries in it.
+  _outStart: number
+
   // List of emphasis-like delimiters for current tag
   delimiters: Delimiter[] = []
 
@@ -60,6 +65,7 @@ class StateInline {
     this.md = md
     this.tokens = outTokens
     this.tokens_meta = Array(outTokens.length)
+    this._outStart = outTokens.length
 
     this.posMax = this.src.length
   }
