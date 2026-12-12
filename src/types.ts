@@ -8,6 +8,10 @@ export interface Reference {
  * Shared environment passed through parsing and rendering.
  *
  * Plugins may use it to store arbitrary data.
+ *
+ * `references` is replaced by every parse: it holds the link reference
+ * definitions of the document being parsed and is not inherited from a
+ * previous document, even when the same `env` object is reused.
  */
 export interface Env {
   [key: string | symbol]: unknown

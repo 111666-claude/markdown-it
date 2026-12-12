@@ -62,6 +62,98 @@ const GOOD_DATA_RE = /^data:image\/(gif|png|jpeg|webp);/
 
 const RECODE_HOSTNAME_FOR = ['http:', 'https:', 'mailto:']
 
+// Link reference definitions belong to exactly one document. `env` is owned
+// by the caller and may be reused for a whole batch of documents (or for
+// retries of a failed one), so the table must be detached before parsing and
+// committed only when the complete core chain succeeds. Without that, a later
+// document would resolve labels from an earlier one, and an exception midway
+// would leave a partially filled table behind.
+//
+// Parses can nest when a rule starts another document with the same `env`.
+// The depth map lets the inner call put the outer document's in-progress table
+// back, so it is not replaced by the nested document's own definitions.
+const activeDocumentParses = new WeakMap<Env, number>()
+
+interface ReferenceScope {
+  depth: number
+  existed: boolean
+  references: Env['references']
+}
+
+// Env is normally a plain object, but `parse()` historically tolerated being
+// called without one for input that never touches it.
+function isEnvObject (env: unknown): env is Env {
+  return env !== null && (typeof env === 'object' || typeof env === 'function')
+}
+
+function enterReferenceScope (env: Env): ReferenceScope | null {
+  if (!isEnvObject(env)) { return null }
+
+  const depth = activeDocumentParses.get(env) ?? 0
+  const scope: ReferenceScope = {
+    depth,
+    existed: Object.prototype.hasOwnProperty.call(env, 'references'),
+    references: env.references
+  }
+
+  // A fresh table is created by the reference rule only if definitions are
+  // actually found. Whatever was there before belongs to another document (or
+  // is an explicit injection) and must not be visible to this parse.
+  delete env.references
+  activeDocumentParses.set(env, depth + 1)
+
+  return scope
+}
+
+function leaveReferenceScope (env: Env, scope: ReferenceScope | null, committed: boolean): void {
+  if (!scope || !isEnvObject(env)) { return }
+
+  const depth = activeDocumentParses.get(env)! - 1
+  if (depth <= 0) {
+    activeDocumentParses.delete(env)
+  } else {
+    activeDocumentParses.set(env, depth)
+  }
+
+  // A nested parse only borrows `env`; the outer document's table has to be
+  // back in place when it returns, whether it succeeded or not. A top-level
+  // parse publishes its own table on success and rolls back on failure.
+  if (scope.depth > 0 || !committed) {
+    if (scope.existed) {
+      env.references = scope.references
+    } else {
+      delete env.references
+    }
+  }
+}
+
+// Render already-parsed tokens. Rendering is part of the document's lifetime:
+// a renderer rule may render another document with the same `env`, which would
+// replace this one's table. Put it back so the document that owns `env` keeps
+// its own result.
+function renderTokens (
+  md: MarkdownIt,
+  tokens: Token[],
+  env: Env | undefined
+): string {
+  if (!isEnvObject(env)) {
+    return md.renderer.render(tokens, md.options, env)
+  }
+
+  const existed = Object.prototype.hasOwnProperty.call(env, 'references')
+  const references = env.references
+
+  try {
+    return md.renderer.render(tokens, md.options, env)
+  } finally {
+    if (existed) {
+      env.references = references
+    } else {
+      delete env.references
+    }
+  }
+}
+
 /**
  * Parses Markdown into tokens and renders them to HTML.
  *
@@ -384,17 +476,30 @@ class MarkdownIt {
    * metadata like reference info, needed for the renderer. It also can be used to
    * inject data in specific cases. Usually, you will be ok to pass `{}`,
    * and then pass updated object to renderer.
+   *
+   * Link reference definitions in `env.references` belong to this call only:
+   * an `env` reused for several documents does not carry them over, and a
+   * failed parse leaves the previous table untouched.
    */
   parse (src: string, env: Env): Token[] {
     if (typeof src !== 'string') {
       throw new Error('Input data should be a String')
     }
 
-    const state = new this.core.State(src, this, env)
+    const scope = enterReferenceScope(env)
+    let committed = false
 
-    this.core.process(state)
+    try {
+      const state = new this.core.State(src, this, env)
 
-    return state.tokens
+      this.core.process(state)
+
+      // The document parsed completely, so its reference table is final.
+      committed = true
+      return state.tokens
+    } finally {
+      leaveReferenceScope(env, scope, committed)
+    }
   }
 
   /**
@@ -405,7 +510,9 @@ class MarkdownIt {
    * in {@link MarkdownIt.parse}.
    */
   render (src: string, env: Env = {}): string {
-    return this.renderer.render(this.parse(src, env), this.options, env)
+    const tokens = this.parse(src, env)
+
+    return renderTokens(this, tokens, env)
   }
 
   /**
@@ -414,12 +521,20 @@ class MarkdownIt {
    * inline tokens in `children` property. Also updates `env` object.
    */
   parseInline (src: string, env: Env): Token[] {
-    const state = new this.core.State(src, this, env)
+    const scope = enterReferenceScope(env)
+    let committed = false
 
-    state.inlineMode = true
-    this.core.process(state)
+    try {
+      const state = new this.core.State(src, this, env)
 
-    return state.tokens
+      state.inlineMode = true
+      this.core.process(state)
+
+      committed = true
+      return state.tokens
+    } finally {
+      leaveReferenceScope(env, scope, committed)
+    }
   }
 
   /**
@@ -427,7 +542,7 @@ class MarkdownIt {
    * Result will NOT be wrapped into `<p>` tags.
    */
   renderInline (src: string, env: Env = {}): string {
-    return this.renderer.render(this.parseInline(src, env), this.options, env)
+    return renderTokens(this, this.parseInline(src, env), env)
   }
 
   static Token = Token
