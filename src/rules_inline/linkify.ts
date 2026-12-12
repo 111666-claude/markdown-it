@@ -59,8 +59,8 @@ export default function linkify (state: StateInline, silent: boolean): boolean {
     url = url.slice(0, urlEnd)
   }
 
-  const fullUrl = state.md.normalizeLink(url)
-  if (!state.md.validateLink(fullUrl)) return false
+  const fullUrl = state.md.resolveLinkHref(url)
+  if (fullUrl === null) return false
 
   if (!silent) {
     state.pending = state.pending.slice(0, -protoLength)

@@ -53,6 +53,58 @@ Should not allow some protocols in links and images
 .
 
 
+Percent-encoded scheme and colon must not bypass the protocol blocklist
+(decoded by browsers before the scheme is extracted):
+.
+[xss link](java%73cript:alert(1))
+
+[xss link](javascript%3aalert(1))
+
+[xss link](JAVASCRIPT%3Aalert(1))
+
+[xss link](%6aavascript:alert(1))
+
+[xss link](vbs%63ript:alert(1))
+
+[xss link](file%3a///etc/passwd)
+
+[xss link](d%61ta:text/html,x)
+
+[xss link](data%3atext/html,x)
+.
+<p>[xss link](java%73cript:alert(1))</p>
+<p>[xss link](javascript%3aalert(1))</p>
+<p>[xss link](JAVASCRIPT%3Aalert(1))</p>
+<p>[xss link](%6aavascript:alert(1))</p>
+<p>[xss link](vbs%63ript:alert(1))</p>
+<p>[xss link](file%3a///etc/passwd)</p>
+<p>[xss link](d%61ta:text/html,x)</p>
+<p>[xss link](data%3atext/html,x)</p>
+.
+
+
+Malformed percent escapes must not throw and must stay safe:
+.
+[xss link](javascript:%zz)
+
+[xss link](100%25done)
+.
+<p>[xss link](javascript:%zz)</p>
+<p><a href="100%25done">xss link</a></p>
+.
+
+
+Encoded dangerous text in a fragment or query is not a scheme and stays allowed:
+.
+[safe link](#java%73cript:alert(1))
+
+[safe link](/p?d=javascript%3aalert(1))
+.
+<p><a href="#java%73cript:alert(1)">safe link</a></p>
+<p><a href="/p?d=javascript%3aalert(1)">safe link</a></p>
+.
+
+
 Should not allow data-uri except some whitelisted mimes
 .
 ![](data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7)

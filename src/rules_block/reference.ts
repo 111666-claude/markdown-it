@@ -138,8 +138,8 @@ export default function reference (state: StateBlock, startLine: number, _endLin
   const destRes = state.md.helpers.parseLinkDestination(src, pos, max)
   if (!destRes.ok) { return false }
 
-  const href = state.md.normalizeLink(destRes.str)
-  if (!state.md.validateLink(href)) { return false }
+  const href = state.md.resolveLinkHref(destRes.str)
+  if (href === null) { return false }
 
   pos = destRes.pos
 

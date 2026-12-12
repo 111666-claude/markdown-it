@@ -74,8 +74,8 @@ export default function linkify (state: StateCore): void {
 
         for (let ln = 0; ln < links.length; ln++) {
           const url = links[ln].url
-          const fullUrl = state.md.normalizeLink(url)
-          if (!state.md.validateLink(fullUrl)) { continue }
+          const fullUrl = state.md.resolveLinkHref(url)
+          if (fullUrl === null) { continue }
 
           let urlText = links[ln].text
 

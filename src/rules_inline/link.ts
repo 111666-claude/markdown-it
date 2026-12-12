@@ -43,8 +43,9 @@ export default function link (state: StateInline, silent: boolean): boolean {
     start = pos
     res = state.md.helpers.parseLinkDestination(state.src, pos, state.posMax)
     if (res.ok) {
-      href = state.md.normalizeLink(res.str)
-      if (state.md.validateLink(href)) {
+      const resolved = state.md.resolveLinkHref(res.str)
+      if (resolved !== null) {
+        href = resolved
         pos = res.pos
       } else {
         href = ''
@@ -109,7 +110,14 @@ export default function link (state: StateInline, silent: boolean): boolean {
       state.pos = oldPos
       return false
     }
-    href = ref.href
+    // Re-run the shared safety check: references may come from the block
+    // rule or from plugins, and the verdict must match any other entry.
+    const resolvedRef = state.md.resolveLinkHref(ref.href)
+    if (resolvedRef === null) {
+      state.pos = oldPos
+      return false
+    }
+    href = resolvedRef
     title = ref.title
   }
 

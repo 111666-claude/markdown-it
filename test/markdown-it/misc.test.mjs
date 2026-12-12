@@ -438,6 +438,98 @@ describe('Links validation', function () {
     assert.strictEqual(md.render('[test](http://example.com)'), '<p>[test](http://example.com)</p>\n')
     assert.strictEqual(md.render('![test](http://example.com)'), '<p>![test](http://example.com)</p>\n')
   })
+
+  it('Blocks percent-encoded schemes and colons after normalization', function () {
+    const md = markdownit()
+
+    // encoded letter inside the scheme
+    assert.strictEqual(md.validateLink('java%73cript:alert(1)'), false)
+    assert.strictEqual(md.validateLink('JAVASCRIPT%3Aalert(1)'), false)
+    assert.strictEqual(md.validateLink('vbs%63ript:alert(1)'), false)
+    assert.strictEqual(md.validateLink('d%61ta:text/html,x'), false)
+    // encoded colon between scheme and rest
+    assert.strictEqual(md.validateLink('javascript%3aalert(1)'), false)
+    assert.strictEqual(md.validateLink('data%3atext/html,x'), false)
+    // case-insensitive after lowercasing
+    assert.strictEqual(md.validateLink('JaVa%73CrIpT:alert(1)'), false)
+    // malformed escapes must not throw
+    assert.strictEqual(md.validateLink('javascript:%zz'), false)
+  })
+
+  it('Keeps relative, fragment, query and safe absolute links allowed', function () {
+    const md = markdownit()
+
+    for (const url of [
+      '',
+      '/javascript:link',
+      '#java%73cript:alert(1)',
+      '/p?d=javascript%3aalert(1)',
+      'https://example.com/?u=javascript%3ax',
+      'relative/path',
+      '//example.com/x',
+      'mailto:user@example.com',
+      'custom-scheme:whatever',
+      'data:image/gif;base64,xxxx'
+    ]) {
+      assert.strictEqual(md.validateLink(url), true, url)
+    }
+  })
+
+  it('Gives every link entry point the same verdict for the same target', function () {
+    const md = markdownit({ html: true, linkify: true })
+    const encoded = 'java%73cript:alert(1)'
+
+    // No entry point may turn the dangerous target into an element.
+    assert.strictEqual(md.render(`[x](${encoded})`), `<p>[x](${encoded})</p>\n`)
+    assert.strictEqual(md.render(`![x](${encoded})`), `<p>![x](${encoded})</p>\n`)
+    assert.strictEqual(md.render(`<${encoded}>`), `<p>&lt;${encoded}&gt;</p>\n`)
+    assert.strictEqual(
+      md.render(`[r]: ${encoded}\n\n[r][r]`),
+      `<p>[r]: ${encoded}</p>\n<p>[r][r]</p>\n`
+    )
+
+    // The same target, delivered through a plugin-created reference stored in
+    // env, is re-validated at use time rather than trusted blindly.
+    const mdRef = markdownit()
+    const env = { references: { R: { href: encoded, title: '' } } }
+    assert.strictEqual(mdRef.render('[R]', env), '<p>[R]</p>\n')
+
+    // A safe reference still renders through the same shared pipeline.
+    const safeEnv = { references: { S: { href: 'https://example.com/', title: '' } } }
+    assert.strictEqual(
+      markdownit().render('[S]', safeEnv),
+      '<p><a href="https://example.com/">S</a></p>\n'
+    )
+  })
+
+  it('Does not let a rejected document affect the next one', function () {
+    const md = markdownit({ linkify: true })
+    const danger = '[bad](java%73cript:alert(1))\n\n[r]: javascript:alert(1)\n\n[r]'
+    const clean = '[good](https://example.com/) plus plain text'
+
+    const dangerOut = md.render(danger)
+    const cleanOut = md.render(clean)
+
+    // repeated renders are stable and independent of render order
+    assert.strictEqual(md.render(danger), dangerOut)
+    assert.strictEqual(md.render(clean), cleanOut)
+    assert.strictEqual(md.render(danger), dangerOut)
+    assert.strictEqual(md.render(clean), cleanOut)
+    assert.ok(cleanOut.includes('href="https://example.com/"'))
+    assert.ok(!cleanOut.includes('java%73cript'))
+  })
+})
+
+describe('resolveLinkHref', function () {
+  it('Returns the normalized href, null when rejected, and empty string when empty', function () {
+    const md = markdownit()
+
+    assert.strictEqual(md.resolveLinkHref('https://example.com/a b'), 'https://example.com/a%20b')
+    assert.strictEqual(md.resolveLinkHref('java%73cript:alert(1)'), null)
+    assert.strictEqual(md.resolveLinkHref('javascript:alert(1)'), null)
+    // an empty destination is valid and must stay distinct from a rejection
+    assert.strictEqual(md.resolveLinkHref(''), '')
+  })
 })
 
 describe('maxNesting', function () {

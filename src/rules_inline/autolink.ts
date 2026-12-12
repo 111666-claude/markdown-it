@@ -27,8 +27,8 @@ export default function autolink (state: StateInline, silent: boolean): boolean 
   const url = state.src.slice(start + 1, pos)
 
   if (AUTOLINK_RE.test(url)) {
-    const fullUrl = state.md.normalizeLink(url)
-    if (!state.md.validateLink(fullUrl)) { return false }
+    const fullUrl = state.md.resolveLinkHref(url)
+    if (fullUrl === null) { return false }
 
     if (!silent) {
       const token_o = state.push('link_open', 'a', 1)
@@ -49,8 +49,8 @@ export default function autolink (state: StateInline, silent: boolean): boolean 
   }
 
   if (EMAIL_RE.test(url)) {
-    const fullUrl = state.md.normalizeLink(`mailto:${url}`)
-    if (!state.md.validateLink(fullUrl)) { return false }
+    const fullUrl = state.md.resolveLinkHref(`mailto:${url}`)
+    if (fullUrl === null) { return false }
 
     if (!silent) {
       const token_o = state.push('link_open', 'a', 1)

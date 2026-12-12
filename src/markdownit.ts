@@ -63,6 +63,23 @@ const GOOD_DATA_RE = /^data:image\/(gif|png|jpeg|webp);/
 const RECODE_HOSTNAME_FOR = ['http:', 'https:', 'mailto:']
 
 /**
+ * Percent-decodes a URL for protocol validation.
+ *
+ * Browsers decode percent-escapes before extracting the scheme, so both an
+ * escaped scheme byte (`java%73cript:`) and an escaped colon
+ * (`javascript%3a...`) would bypass a check on the raw string. Only the
+ * decoded form is tested; the emitted href keeps its original encoding.
+ * Invalid escape sequences are returned unchanged instead of throwing.
+ */
+function decodeURLForValidation (url: string): string {
+  try {
+    return decodeURIComponent(url)
+  } catch {
+    return url
+  }
+}
+
+/**
  * Parses Markdown into tokens and renders them to HTML.
  *
  * @category Main
@@ -135,8 +152,13 @@ class MarkdownIt {
    * ```
    */
   validateLink (url: string): boolean {
-    // url should be normalized at this point, and existing entities are decoded
-    const str = url.trim().toLowerCase()
+    // url should be normalized at this point, and existing entities are
+    // decoded. Decode percent-escapes before matching, otherwise an escaped
+    // scheme byte (`java%73cript:`) or an escaped colon
+    // (`javascript%3a...`) bypasses the protocol blocklist. The normalized
+    // (still-encoded) href is what gets emitted; the decoded string is only
+    // used to decide whether the target is allowed.
+    const str = decodeURLForValidation(url.trim().toLowerCase())
 
     return BAD_PROTO_RE.test(str) ? GOOD_DATA_RE.test(str) : true
   }
@@ -194,6 +216,23 @@ class MarkdownIt {
 
     // add '%' to exclude list because of https://github.com/markdown-it/markdown-it/issues/720
     return mdurl.decode(mdurl.format(parsed), mdurl.decode.defaultChars + '%')
+  }
+
+  /**
+   * Single entry point for turning a raw link destination into a safe `href`.
+   *
+   * Every link-producing rule (explicit links, images, autolinks, linkifier
+   * and reference definitions) goes through the same
+   * {@link MarkdownIt.normalizeLink} -> {@link MarkdownIt.validateLink}
+   * pipeline, so an identical target always gets an identical verdict no
+   * matter where it came from. Returns the normalized URL (possibly an empty
+   * string, for valid empty destinations such as `[x]()`) when allowed, or
+   * `null` when the target is rejected. Callers turn a rejection into
+   * readable text instead of an executable link.
+   */
+  resolveLinkHref (url: string): string | null {
+    const href = this.normalizeLink(url)
+    return this.validateLink(href) ? href : null
   }
 
   // Expose utils & helpers for easy acces from plugins
