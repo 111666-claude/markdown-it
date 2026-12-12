@@ -466,6 +466,105 @@ describe('maxNesting', function () {
   })
 })
 
+describe('maxInlineLinks', function () {
+  const link = '[a](b) '
+
+  function countLinks (html) {
+    return (html.match(/<a /g) || []).length
+  }
+
+  it('Keeps normal documents unchanged', function () {
+    const md = markdownit()
+
+    assert.strictEqual(md.render('[x](y)'), '<p><a href="y">x</a></p>\n')
+    assert.strictEqual(md.render('[a][r]\n\n[r]: /url'), '<p><a href="/url">a</a></p>\n')
+    const prefix = link.repeat(4096).trimEnd()
+    assert.strictEqual(md.render(prefix), '<p>' + md.renderInline(prefix) + '</p>\n')
+  })
+
+  it('Parses exactly 4096 links and keeps the rest as text', function () {
+    const md = markdownit()
+    const src = link.repeat(5000).trimEnd()
+    const prefix = link.repeat(4096)
+    const html = md.render(src)
+
+    assert.strictEqual(countLinks(html), 4096)
+    // The complete prefix is parsed, the rejected link and everything after
+    // stay literal instead of being dropped.
+    assert.strictEqual(html,
+      '<p>' + md.renderInline(prefix) + src.slice(prefix.length) + '</p>\n')
+    assert.ok(html.includes('[a](b)'))
+  })
+
+  it('Does not parse constructs after the limit', function () {
+    const md = markdownit()
+    const prefix = link.repeat(4096)
+    const html = md.render(prefix + '*x* <b> [y](z)')
+
+    assert.strictEqual(html,
+      '<p>' + md.renderInline(prefix) + '*x* &lt;b&gt; [y](z)</p>\n')
+  })
+
+  it('Honours the option and supports Infinity', function () {
+    assert.strictEqual(countLinks(markdownit().render(link.repeat(10))), 10)
+    assert.strictEqual(countLinks(markdownit({ maxInlineLinks: 3 }).render(link.repeat(10))), 3)
+    assert.strictEqual(countLinks(markdownit({ maxInlineLinks: 0 }).render(link)), 0)
+    assert.strictEqual(countLinks(markdownit({ maxInlineLinks: Infinity }).render(link.repeat(10))), 10)
+  })
+
+  it('Counts all link kinds against one document budget', function () {
+    const opts = { maxInlineLinks: 4 }
+
+    assert.strictEqual(countLinks(markdownit(opts).render('<https://a.com> '.repeat(10))), 4)
+    assert.strictEqual(countLinks(markdownit({ linkify: true, maxInlineLinks: 4 })
+      .render('https://a.com '.repeat(10))), 4)
+    assert.strictEqual((markdownit(opts).render('![a](b) '.repeat(10)).match(/<img /g) || []).length, 4)
+  })
+
+  it('Applies the cap to the document, not to a single paragraph', function () {
+    const md = markdownit({ maxInlineLinks: 7 })
+    const src = Array.from({ length: 5 }, () => link.repeat(3)).join('\n\n')
+
+    assert.strictEqual(countLinks(md.render(src)), 7)
+  })
+
+  it('Starts every document from a clean state', function () {
+    const md = markdownit()
+    const big = link.repeat(5000).trimEnd()
+    const expected = md.render(big)
+
+    // A saturated document must not leak its counter or pending content into
+    // the next one, in either order and on repeated calls.
+    md.render(big)
+    assert.strictEqual(md.render('[x](y)'), '<p><a href="y">x</a></p>\n')
+    md.render('[x](y)')
+    assert.strictEqual(md.render(big), expected)
+    assert.strictEqual(md.render(big), expected)
+  })
+
+  it('Clears the budget for parseInline and renderInline too', function () {
+    const md = markdownit()
+    const big = link.repeat(5000)
+
+    md.renderInline(big)
+    assert.strictEqual(md.renderInline('[x](y)'), '<a href="y">x</a>')
+    assert.strictEqual(md.renderInline(big), md.renderInline(big))
+  })
+
+  it('Gives standalone inline parses independent budgets', function () {
+    const md = markdownit()
+    const first = md.parseInline(link.repeat(5000), {})
+    const second = md.parseInline('[x](y)', {})
+
+    const firstLinks = first[0].children.filter(t => t.type === 'link_open').length
+    const secondLinks = second[0].children.filter(t => t.type === 'link_open').length
+
+    assert.strictEqual(firstLinks, 4096)
+    assert.strictEqual(secondLinks, 1)
+    assert.strictEqual(first[0].children.filter(t => t.type === 'link_open').length, 4096)
+  })
+})
+
 describe('smartquotes', function () {
   const md = markdownit({
     typographer: true,

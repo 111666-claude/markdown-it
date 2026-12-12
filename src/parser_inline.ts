@@ -1,5 +1,6 @@
 import Ruler from './ruler.ts'
 import StateInline from './rules_inline/state_inline.ts'
+import type { InlineLinkBudget } from './common/inline_link_limit.ts'
 import type Token from './token.ts'
 import type MarkdownIt from './markdownit.ts'
 import type { Env } from './types.ts'
@@ -144,6 +145,15 @@ class ParserInline {
     const maxNesting = state.md.options.maxNesting
 
     while (state.pos < end) {
+      // The document reached its allowed number of links. Stop parsing
+      // constructs and keep the whole remaining source as plain text, so the
+      // result is exactly the complete prefix processed up to the limit.
+      if (state.inlineLinkLimitReached) {
+        state.pending += state.src.slice(state.pos, end)
+        state.pos = end
+        break
+      }
+
       // Try all possible rules.
       // On success, rule should:
       //
@@ -178,9 +188,13 @@ class ParserInline {
 
   /**
    * Process input string and push inline tokens into `outTokens`
+   *
+   * `budget` is the document level link budget. Omitted when a caller parses
+   * a standalone string (for example, a plugin); a fresh budget is created in
+   * that case, so one parse can never inherit the state of another.
    */
-  parse (str: string, md: MarkdownIt, env: Env, outTokens: Token[]): void {
-    const state = new this.State(str, md, env, outTokens)
+  parse (str: string, md: MarkdownIt, env: Env, outTokens: Token[], budget?: InlineLinkBudget): void {
+    const state = new this.State(str, md, env, outTokens, budget)
 
     this.tokenize(state)
 

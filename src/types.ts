@@ -160,4 +160,20 @@ export interface MarkdownItOptions {
    * @defaultValue `100`
    */
   maxNesting?: number
+
+  /**
+   * Maximum number of inline links and images one document may produce.
+   *
+   * A document that contains more links than this is parsed only up to the
+   * point where the limit is reached; the rest of that document is kept as
+   * plain text. The counter belongs to a single document and is reset for
+   * every {@link MarkdownIt.parse}, {@link MarkdownIt.render},
+   * {@link MarkdownIt.parseInline} and {@link MarkdownIt.renderInline} call,
+   * so the next document always starts from a clean state.
+   *
+   * Set to `Infinity` to disable the limit.
+   *
+   * @defaultValue `4096`
+   */
+  maxInlineLinks?: number
 }

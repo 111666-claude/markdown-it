@@ -3,6 +3,7 @@
 // Currently restricted by `md.validateLink()` to http/https/ftp
 //
 
+import { consumeInlineLink, isInlineLinkLimitReached } from '../common/inline_link_limit.ts'
 import type StateCore from './state_core.ts'
 
 function isLinkOpen (str: string) {
@@ -12,19 +13,32 @@ function isLinkClose (str: string) {
   return /^<\/a\s*>/i.test(str)
 }
 
+interface LinkifyCandidate {
+  fullUrl: string
+  urlText: string
+  index: number
+  lastIndex: number
+}
+
 export default function linkify (state: StateCore): void {
   const blockTokens = state.tokens
 
   if (!state.md.options.linkify) { return }
 
   for (let j = 0, l = blockTokens.length; j < l; j++) {
+    // The inline pass already stopped at the document link limit. Do not
+    // re-linkify the text it deliberately left alone.
+    if (isInlineLinkLimitReached(state.inlineLinkBudget)) { break }
+
     if (blockTokens[j].type !== 'inline' ||
         !state.md.linkify.test(blockTokens[j].content)) {
       continue
     }
 
     const tokens = blockTokens[j].children!
-    const replacements: Array<{ index: number, nodes: typeof tokens }> = []
+    // token index -> matched links, collected in ascending text position
+    const matches = new Map<number, LinkifyCandidate[]>()
+    const order: number[] = []
 
     let htmlLinkLevel = 0
 
@@ -57,11 +71,6 @@ export default function linkify (state: StateCore): void {
         const text = currentToken.content
         let links = state.md.linkify.match(text)!
 
-        // Now split string to nodes
-        const nodes = []
-        let level = currentToken.level
-        let lastPos = 0
-
         // forbid escape sequence at the start of the string,
         // this avoids http\://example.com/ from being linkified as
         // http:<a href="//example.com/">//example.com/</a>
@@ -71,6 +80,8 @@ export default function linkify (state: StateCore): void {
             tokens[i - 1].type === 'text_special') {
           links = links.slice(1)
         }
+
+        const candidates: LinkifyCandidate[] = []
 
         for (let ln = 0; ln < links.length; ln++) {
           const url = links[ln].url
@@ -91,44 +102,103 @@ export default function linkify (state: StateCore): void {
             urlText = state.md.normalizeLinkText(urlText)
           }
 
-          const pos = links[ln].index
-
-          if (pos > lastPos) {
-            const token = new state.Token('text', '', 0)
-            token.content = text.slice(lastPos, pos)
-            token.level = level
-            nodes.push(token)
-          }
-
-          const token_o = new state.Token('link_open', 'a', 1)
-          token_o.attrs = [['href', fullUrl]]
-          token_o.level = level++
-          token_o.markup = 'linkify'
-          token_o.info = 'auto'
-          nodes.push(token_o)
-
-          const token_t = new state.Token('text', '', 0)
-          token_t.content = urlText
-          token_t.level = level
-          nodes.push(token_t)
-
-          const token_c = new state.Token('link_close', 'a', -1)
-          token_c.level = --level
-          token_c.markup = 'linkify'
-          token_c.info = 'auto'
-          nodes.push(token_c)
-
-          lastPos = links[ln].lastIndex
+          candidates.push({
+            fullUrl,
+            urlText,
+            index: links[ln].index,
+            lastIndex: links[ln].lastIndex
+          })
         }
-        if (lastPos < text.length) {
+
+        if (candidates.length > 0) {
+          matches.set(i, candidates)
+          order.push(i)
+        }
+      }
+    }
+
+    if (order.length === 0) { continue }
+
+    // Apply the document link budget in source order, so the links kept form
+    // a prefix and the rejected link plus everything after stays plain text.
+    // A rejected link never removes text: the whole text token is left as is.
+    order.reverse() // ascending token order
+    const accepted = new Map<number, number>()
+
+    let cut = false
+    for (const idx of order) {
+      if (cut) { break }
+
+      const candidates = matches.get(idx)!
+      let count = 0
+
+      for (let k = 0; k < candidates.length; k++) {
+        if (!consumeInlineLink(state.inlineLinkBudget)) {
+          cut = true
+          break
+        }
+        count++
+      }
+
+      if (count > 0) { accepted.set(idx, count) }
+    }
+
+    if (accepted.size === 0) { continue }
+
+    const replacements: Array<{ index: number, nodes: typeof tokens }> = []
+
+    for (const idx of order) {
+      const count = accepted.get(idx)
+      if (count === undefined) { continue }
+
+      const currentToken = tokens[idx]
+      const text = currentToken.content
+      const candidates = matches.get(idx)!
+
+      const nodes = []
+      let level = currentToken.level
+      let lastPos = 0
+
+      for (let k = 0; k < count; k++) {
+        const candidate = candidates[k]
+        const pos = candidate.index
+
+        if (pos > lastPos) {
           const token = new state.Token('text', '', 0)
-          token.content = text.slice(lastPos)
+          token.content = text.slice(lastPos, pos)
           token.level = level
           nodes.push(token)
         }
 
-        replacements.push({ index: i, nodes })
+        const token_o = new state.Token('link_open', 'a', 1)
+        token_o.attrs = [['href', candidate.fullUrl]]
+        token_o.level = level++
+        token_o.markup = 'linkify'
+        token_o.info = 'auto'
+        nodes.push(token_o)
+
+        const token_t = new state.Token('text', '', 0)
+        token_t.content = candidate.urlText
+        token_t.level = level
+        nodes.push(token_t)
+
+        const token_c = new state.Token('link_close', 'a', -1)
+        token_c.level = --level
+        token_c.markup = 'linkify'
+        token_c.info = 'auto'
+        nodes.push(token_c)
+
+        lastPos = candidate.lastIndex
       }
+
+      if (lastPos < text.length) {
+        const token = new state.Token('text', '', 0)
+        token.content = text.slice(lastPos)
+        token.level = level
+        nodes.push(token)
+      }
+
+      replacements.push({ index: idx, nodes })
     }
 
     if (replacements.length > 0) {
@@ -141,8 +211,7 @@ export default function linkify (state: StateCore): void {
       let replacementIndex = 0
       let newTokenIndex = 0
 
-      replacements.reverse()
-
+      // Replacements were collected in ascending index order.
       for (let i = 0; i < tokens.length; i++) {
         const replacement = replacements[replacementIndex]
 

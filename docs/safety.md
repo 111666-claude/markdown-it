@@ -28,6 +28,31 @@ If you find a security problem, please
 Such reports are fixed with top priority.
 
 
+## Resource limits
+
+Parsing a document produces tokens before rendering starts, so a hostile
+document must not be able to grow memory without bound.
+
+Inline links and images are therefore limited to `maxInlineLinks` per document
+(`4096` by default). Once a document has produced that many links, it is
+parsed only up to that point: the rejected link and the rest of that document
+are kept as plain text, never dropped. The counter is created for each
+`parse` / `render` / `parseInline` / `renderInline` call and is not stored on
+the parser, so the next document always starts from a clean state, and repeated
+renders of the same source are identical.
+
+Set `maxInlineLinks: Infinity` to disable the limit, or a smaller value to
+tighten it:
+
+```js
+const md = new MarkdownIt({ maxInlineLinks: 1000 })
+```
+
+If your application streams many independent documents through one parser
+instance, this limit applies to each document separately.
+
+
+
 ## Plugins
 
 Usually, plugins operate with tokenized content, and that's enough to provide

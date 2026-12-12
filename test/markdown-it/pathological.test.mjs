@@ -188,5 +188,11 @@ describe('Pathological sequences speed', () => {
     it('reference with multiline label', async () => {
       await test_pattern('[' + 'a\n'.repeat(300000))
     })
+
+    it('inline links above the per-document limit', async () => {
+      await test_pattern('[a](b) '.repeat(200000))
+      await test_pattern('<https://example.com> '.repeat(200000))
+      await test_pattern('https://example.com '.repeat(200000), { linkify: true })
+    })
   })
 })

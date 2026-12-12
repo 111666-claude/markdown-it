@@ -63,6 +63,8 @@ export default function linkify (state: StateInline, silent: boolean): boolean {
   if (!state.md.validateLink(fullUrl)) return false
 
   if (!silent) {
+    if (!state.reserveInlineLink()) return false
+
     state.pending = state.pending.slice(0, -protoLength)
 
     const token_o = state.push('link_open', 'a', 1)

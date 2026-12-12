@@ -31,6 +31,8 @@ export default function autolink (state: StateInline, silent: boolean): boolean 
     if (!state.md.validateLink(fullUrl)) { return false }
 
     if (!silent) {
+      if (!state.reserveInlineLink()) { return false }
+
       const token_o = state.push('link_open', 'a', 1)
       token_o.attrs = [['href', fullUrl]]
       token_o.markup = 'autolink'
@@ -53,6 +55,8 @@ export default function autolink (state: StateInline, silent: boolean): boolean 
     if (!state.md.validateLink(fullUrl)) { return false }
 
     if (!silent) {
+      if (!state.reserveInlineLink()) { return false }
+
       const token_o = state.push('link_open', 'a', 1)
       token_o.attrs = [['href', fullUrl]]
       token_o.markup = 'autolink'

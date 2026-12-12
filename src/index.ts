@@ -17,6 +17,7 @@ export default MarkdownItCallable
 
 export type { default as MarkdownIt, MarkdownItPreset } from './markdownit.ts'
 export type { Delimiter, Env, MarkdownItOptions } from './types.ts'
+export type { InlineLinkBudget } from './common/inline_link_limit.ts'
 export type { default as Token } from './token.ts'
 export type { default as Ruler } from './ruler.ts'
 export type { default as Renderer, RendererRule } from './renderer.ts'

@@ -1,4 +1,5 @@
 import Token from '../token.ts'
+import { createInlineLinkBudget, type InlineLinkBudget } from '../common/inline_link_limit.ts'
 import type MarkdownIt from '../markdownit.ts'
 import type { Env } from '../types.ts'
 
@@ -10,6 +11,11 @@ class StateCore {
   inlineMode = false
   declare md: MarkdownIt
 
+  // One link budget per document, shared by every inline block. It lives on
+  // the state (which is created per parse), never on the parser instance, so
+  // no counter, buffer or half parsed link can cross a document boundary.
+  inlineLinkBudget: InlineLinkBudget
+
   // re-export Token class to use in core rules
   Token = Token
 
@@ -17,6 +23,7 @@ class StateCore {
     this.src = src
     this.env = env
     this.md = md // link to parser instance
+    this.inlineLinkBudget = createInlineLinkBudget(md.options.maxInlineLinks)
   }
 }
 

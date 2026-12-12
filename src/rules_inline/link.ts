@@ -118,6 +118,11 @@ export default function link (state: StateInline, silent: boolean): boolean {
   // so all that's left to do is to call tokenizer.
   //
   if (!silent) {
+    // Count this link against the document budget. When the document already
+    // has as many links as allowed, leave the source untouched: the caller
+    // will keep it as text and stop parsing further constructs.
+    if (!state.reserveInlineLink()) { return false }
+
     state.pos = labelStart
     state.posMax = labelEnd
 

@@ -114,14 +114,23 @@ export default function image (state: StateInline, silent: boolean): boolean {
   // so all that's left to do is to call tokenizer.
   //
   if (!silent) {
+    // Count this image against the document budget before parsing its alt
+    // text, which is itself an inline document sharing the same budget. When
+    // the limit is already reached, leave the source untouched; the inline
+    // parser keeps the whole image as text and stops.
+    if (!state.reserveInlineLink()) { return false }
+
     content = state.src.slice(labelStart, labelEnd)
 
     const tokens: Token[] = []
+    // Links inside the alt text are part of the same document, so they can
+    // not be used to bypass the limit.
     state.md.inline.parse(
       content,
       state.md,
       state.env,
-      tokens
+      tokens,
+      state.inlineLinkBudget
     )
 
     const token = state.push('image', 'img', 0)

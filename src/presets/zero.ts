@@ -38,7 +38,10 @@ const options: Required<MarkdownItOptions> = {
   highlight: null,
 
   // Internal protection, recursion limit
-  maxNesting: 20
+  maxNesting: 20,
+
+  // Internal protection, max inline links per document
+  maxInlineLinks: 4096
 }
 
 export default {

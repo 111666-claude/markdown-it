@@ -1,5 +1,11 @@
 import Token from '../token.ts'
 import { isWhiteSpace, isPunctCharCode, isMdAsciiPunct } from '../common/utils.ts'
+import {
+  consumeInlineLink,
+  createInlineLinkBudget,
+  isInlineLinkLimitReached,
+  type InlineLinkBudget
+} from '../common/inline_link_limit.ts'
 import type MarkdownIt from '../markdownit.ts'
 import type { Delimiter, Env } from '../types.ts'
 
@@ -45,6 +51,11 @@ class StateInline {
   // inside <a> and markdown links
   linkLevel = 0
 
+  // Number of links this document may still produce. Shared by every inline
+  // block of the document (and by nested label parsing), never by the parser
+  // instance, so one document can not affect the next one.
+  inlineLinkBudget: InlineLinkBudget
+
   // List of emphasis-like delimiters for current tag
   delimiters: Delimiter[] = []
 
@@ -54,14 +65,34 @@ class StateInline {
   // re-export Token class to use in block rules
   Token = Token
 
-  constructor (src: string, md: MarkdownIt, env: Env, outTokens: Token[]) {
+  constructor (src: string, md: MarkdownIt, env: Env, outTokens: Token[], budget?: InlineLinkBudget) {
     this.src = src
     this.env = env
     this.md = md
     this.tokens = outTokens
     this.tokens_meta = Array(outTokens.length)
 
+    // A standalone parse (for example, a plugin calling `md.inline.parse`)
+    // gets its own budget, so it can never inherit the state of a document
+    // parsed before it.
+    this.inlineLinkBudget = budget ?? createInlineLinkBudget(md.options.maxInlineLinks)
+
     this.posMax = this.src.length
+  }
+
+  // True once the document has produced as many links as it is allowed to.
+  // From that point on the document stops: no further constructs are parsed
+  // and the complete prefix kept so far is the rendered result.
+  get inlineLinkLimitReached (): boolean {
+    return isInlineLinkLimitReached(this.inlineLinkBudget)
+  }
+
+  // Reserve one link from the document level budget. Returns `false` when the
+  // document has already produced its maximum; the caller must then emit
+  // nothing and leave `state.pos` untouched. Never called in silent mode, so
+  // lookaheads do not consume the budget.
+  reserveInlineLink (): boolean {
+    return consumeInlineLink(this.inlineLinkBudget)
   }
 
   // Flush pending text
